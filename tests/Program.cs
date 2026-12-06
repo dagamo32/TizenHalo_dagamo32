@@ -135,6 +135,11 @@ class Program
         cp = WledOutput.BuildDrgbMapped(bz,1,1,1,0,0,false,4, 1.0,1.0,1.0,1.0, 0xFF7800, 0x00FF00, 0x0000FF);
         Check(cp[2]==0 && cp[3]==0 && cp[4]==255, "A red target must not change blue");
         Check(WledOutput.BuildBlackout(300).Length == 902, "Blackout must cover every LED");
+        var rgbw = WledOutput.Build(cz, 1, true, 1.0);
+        Check(rgbw.Length == 18 && rgbw[0] == WledOutput.ProtocolDrgbw, "DRGBW packet must use protocol 3 and four bytes per LED");
+        Check(rgbw[2] == 0 && rgbw[3] == 100 && rgbw[4] == 150 && rgbw[5] == 100, "DRGBW must move common RGB to white");
+        Check(WledOutput.BuildBlackout(300, true).Length == 1202 && WledOutput.BuildBlackout(300, true)[0] == WledOutput.ProtocolDrgbw,
+              "DRGBW blackout must cover every LED");
         Check(VideoPlaneCapture.Init().Contains("32-bit"), "Host must not call the ARM32 ABI");
         Check(VideoPlaneCapture.SupportedGeometry(new VideoPlaneResult { RetWidth=720, RetHeight=540 }),
               "Accept Q74T's observed successful frame without pitch outputs");
@@ -243,3 +248,4 @@ class Program
         Console.WriteLine("PASS: standard layout at 960x540 and 640x360, DRGB mapping and offset, blackout, ARM32 guard");
     }
 }
+
