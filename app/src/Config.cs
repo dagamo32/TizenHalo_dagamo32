@@ -61,6 +61,8 @@ namespace TizenAmbilight
             public string WledIp;
             public int WledPort;
             public int WledTimeout;
+            public bool Drgbw;
+            public double WhiteExtract;
             public string Endpoint;     // telemetry collector base URL
             public int StatsIntervalSec;
             public string PowerUrl;     // the TV's own local API (loopback)
@@ -219,12 +221,15 @@ namespace TizenAmbilight
 
             // ---- strip size. Set ledCount to the strip's LED count; zones follow it unless set. ----
             // zoneCount < ledCount leaves the extra LEDs black (e.g. LEDs hidden behind a stand).
+            c.Drgbw = PrefString("wledProtocol", "drgb") == "drgbw";
+            c.WhiteExtract = Math.Max(0.0, Math.Min(1.0, PrefDouble("whiteExtract", 1.0)));
+            int maxLeds = WledOutput.MaxLeds(c.Drgbw);
             int leds = PrefInt("ledCount", 0), zones = PrefInt("zoneCount", 0);
             if (leds <= 0 && zones <= 0) { leds = DefaultZoneCount; zones = DefaultZoneCount; }
             else if (zones <= 0) zones = leds;
             else if (leds <= 0) leds = zones;
-            c.ZoneCount = Math.Max(4, Math.Min(WledOutput.MaxDrgbLeds, zones));
-            c.LedCount = Math.Max(4, Math.Min(WledOutput.MaxDrgbLeds, leds));
+            c.ZoneCount = Math.Max(4, Math.Min(maxLeds, zones));
+            c.LedCount = Math.Max(4, Math.Min(maxLeds, leds));
             // A layout drawn in the editor replaces the standard frame. Its rectangles are already in
             // physical LED order, so it also fixes the LED count.
             string layoutMode=PrefString("layoutMode","standard");
@@ -418,3 +423,4 @@ namespace TizenAmbilight
         const int DefaultZoneCount = 73;
     }
 }
+
