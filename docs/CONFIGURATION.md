@@ -20,6 +20,8 @@ value is used. Invalid values in `config.json` are ignored one by one and the de
 | `wledIp` | empty | IPv4 | WLED controller address. Nothing is sent until it is set. |
 | `wledPort` | `21324` | 1–65535 | WLED UDP realtime port. |
 | `ledCount` | `100` | 4–490 | LEDs on the strip. With an editor layout it follows the layout. |
+| `wledProtocol` | `drgb` | `drgb` / `drgbw` | WLED realtime format. Choose `drgbw` for RGBW/RGBNW strips; it supports up to 367 LEDs per UDP packet. |
+| `whiteExtract` | `1.0` | 0–1 | In DRGBW mode, proportion of the common RGB component moved to the dedicated white channel. |
 | `outputEnabled` | `true` | | Lights on or off. Also toggled from the TV menu. |
 | `layoutMode` | `standard` | `standard`, `custom` | Frame around the screen, or the layout uploaded from the editor. |
 | `mapOffset` | `0` | 0 to LEDs − 1 | Position of the first LED, counted clockwise from the top-left corner. |
@@ -148,3 +150,4 @@ and layout values are retained. The sampler selects the first complete `ppi_ve`,
 Availability of symbols is not proof of working measurements. See [native contracts](CAPTURE-CONTRACTS.md).
 
 A few more developer-only keys are read in `app/src/Config.cs`.
+
