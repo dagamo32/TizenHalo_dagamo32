@@ -24,6 +24,7 @@ namespace TizenAmbilight
         {
             return new Dictionary<string,object> {
                 {"wledIp",""},{"wledPort",21324},{"ledCount",100},{"customLayout",false},
+                {"wledProtocol","drgb"},{"whiteExtract",1.0},
                 {"mapOffset",0},{"mapReverse",false},{"manualSides",false},
                 {"layoutMode","standard"},{"ledLayout",""},{"captureMethod",CaptureProfile.Current.DefaultMethod},
                 {"ledsTop",30},{"ledsRight",20},{"ledsBottom",30},{"ledsLeft",20},
@@ -111,7 +112,7 @@ namespace TizenAmbilight
             }
         }
         static readonly Dictionary<string,double[]> Ranges=new Dictionary<string,double[]> {
-            {"wledPort",new[]{1d,65535}},{"ledCount",new[]{4d,490}},{"mapOffset",new[]{0d,489}},
+            {"wledPort",new[]{1d,65535}},{"ledCount",new[]{4d,490}},{"mapOffset",new[]{0d,489}},{"whiteExtract",new[]{0d,1d}},
             {"outputFps",new[]{30d,60}},{"targetFps",new[]{5d,60}},{"captureWidth",new[]{64d,1280}},{"captureHeight",new[]{64d,720}},
             {"ledsTop",new[]{1d,490}},{"ledsRight",new[]{1d,490}},{"ledsBottom",new[]{1d,490}},{"ledsLeft",new[]{1d,490}},
             {"alpha",new[]{.05,1}},{"alphaFast",new[]{.05,1}},{"saturation",new[]{0d,3}},
@@ -160,6 +161,11 @@ namespace TizenAmbilight
                     if(mode!="auto"&&mode!="sdr"&&mode!="hdr"&&mode!="hlg") throw new ArgumentException("Invalid HDR mode");
                     next[kv.Key]=mode;
                 }
+                else if(kv.Key=="wledProtocol") {
+                    string protocol=kv.Value as string;
+                    if(protocol!="drgb"&&protocol!="drgbw")throw new ArgumentException("Invalid WLED realtime protocol");
+                    next[kv.Key]=protocol;
+                }
                 else if(kv.Key=="captureMethod") {
                     if(!CaptureProfile.Current.AllowsMethod(kv.Value as string))throw new ArgumentException("Capture method unavailable in this package profile");
                     next[kv.Key]=kv.Value;
@@ -180,6 +186,7 @@ namespace TizenAmbilight
             int outputRate=Convert.ToInt32(next["outputFps"]);
             if(outputRate!=30&&outputRate!=60)throw new ArgumentException("Interpolated output: choose 30 or 60 Hz");
             int count=Convert.ToInt32(next["ledCount"]);
+            if(count>WledOutput.MaxLeds((string)next["wledProtocol"]=="drgbw")) throw new ArgumentException("DRGBW supports at most 367 LEDs per packet");
             if((string)next["layoutMode"]=="custom" && CustomLayout.Count(CustomLayout.Parse((string)next["ledLayout"]))!=count)
                 throw new ArgumentException("The LED count must match the uploaded layout");
             if(!(bool)next["customLayout"] && (bool)next["manualSides"] &&
@@ -196,3 +203,4 @@ namespace TizenAmbilight
         }
     }
 }
+
