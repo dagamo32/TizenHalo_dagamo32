@@ -365,8 +365,8 @@ namespace TizenAmbilight
                         Config previous=cfg;
                         Config next=ReadConfig();
                         if(previous.HasWled&&(previous.WledIp!=next.WledIp||previous.WledPort!=next.WledPort||
-                                             previous.LedCount!=next.LedCount||!next.OutputEnabled))
-                            WledOutput.SendBlackout(previous.WledIp,previous.WledPort,previous.LedCount);
+                                             previous.LedCount!=next.LedCount||previous.Drgbw!=next.Drgbw||!next.OutputEnabled))
+                            WledOutput.SendBlackout(previous.WledIp,previous.WledPort,previous.LedCount,previous.Drgbw);
                         cfg=next; _cfg=cfg; settingsRevision=LocalSettings.Revision;
                         layout=null; smoothed=null;
                         barTop=barLeft=0;barBottom=barRight=-1;candCount=candCountX=0;
@@ -385,7 +385,7 @@ namespace TizenAmbilight
                     {
                         InterpolatedOutput.Stop();
                         if(cfg.HasWled&&(DateTime.UtcNow-_lastBlackoutUtc).TotalMilliseconds>=1000) {
-                            WledOutput.SendBlackout(cfg.WledIp,cfg.WledPort,cfg.LedCount);
+                            WledOutput.SendBlackout(cfg.WledIp,cfg.WledPort,cfg.LedCount,cfg.Drgbw);
                             _lastBlackoutUtc=DateTime.UtcNow;
                         }
                         PpiCapture.Park();
@@ -507,12 +507,12 @@ namespace TizenAmbilight
                         InterpolatedOutput.Stop();
                         PpiCapture.Park();
                         // pad to the configured strip so LEDs past the drawing go dark instead of keeping a colour
-                        int previewLeds = Math.Min(WledOutput.MaxDrgbLeds, Math.Max(preview.Length / 3, cfg.LedCount));
+                        int previewLeds = Math.Min(WledOutput.MaxLeds(cfg.Drgbw), Math.Max(preview.Length / 3, cfg.LedCount));
                         var frame = new ZoneColors(previewLeds);
                         for (int i = 0; i < preview.Length / 3 && i < previewLeds; i++)
                         { frame.R[i] = preview[3 * i]; frame.G[i] = preview[3 * i + 1]; frame.B[i] = preview[3 * i + 2]; }
                         string previewError = CanSend(cfg) ? WledOutput.Send(cfg.WledIp, cfg.WledPort,
-                            WledOutput.BuildDrgb(frame, (byte)cfg.WledTimeout)) : "output disabled";
+                            WledOutput.Build(frame, (byte)cfg.WledTimeout, cfg.Drgbw, cfg.WhiteExtract)) : "output disabled";
                         st.LastStatus = "LED Studio live preview · " + (previewError ?? "UDP sent");
                         MaybePost(cfg, captureDir, layout, smoothed, st);
                         Thread.Sleep(50);
@@ -528,7 +528,7 @@ namespace TizenAmbilight
                                                 cfg.ZoneCount, cfg.BandFrac);
                         ZoneColors pattern = RectLayout.TestColors(layout);
                         string testError = CanSend(cfg) ? WledOutput.Send(cfg.WledIp, cfg.WledPort,
-                            WledOutput.BuildDrgb(pattern, (byte)cfg.WledTimeout)) : "output disabled";
+                            WledOutput.Build(pattern, (byte)cfg.WledTimeout, cfg.Drgbw, cfg.WhiteExtract)) : "output disabled";
                         st.LastStatus = "mapping test (no capture): " + (testError ?? "UDP sent");
                         MaybePost(cfg, captureDir, layout, pattern, st);
                         Thread.Sleep(100);
@@ -547,8 +547,10 @@ namespace TizenAmbilight
                                                 cfg.ZoneCount, cfg.BandFrac);
                         ZoneColors pattern = RectLayout.BarTestColors(layout, cfg.BarTest);
                         string testError = CanSend(cfg) ? WledOutput.Send(cfg.WledIp, cfg.WledPort,
-                            WledOutput.BuildDrgbMapped(pattern, (byte)cfg.WledTimeout, 1.0, 1.0, 0,
-                                                       cfg.MapOffset, cfg.MapReverse, cfg.LedCount)) : "output disabled";
+                            WledOutput.BuildMapped(pattern, (byte)cfg.WledTimeout, 1.0, 1.0, 0,
+                                                       cfg.MapOffset, cfg.MapReverse, cfg.LedCount,
+                                                       1.0, 1.0, 1.0, 1.0, 0xFF0000, 0x00FF00, 0x0000FF,
+                                                       cfg.Drgbw, cfg.WhiteExtract)) : "output disabled";
                         st.LastStatus = (cfg.BarTest == 1 ? "fake letterbox: top/bottom LEDs off"
                                                           : "fake pillarbox: left/right LEDs off") + " · " + (testError ?? "UDP sent");
                         MaybePost(cfg, captureDir, layout, pattern, st);
@@ -1094,12 +1096,13 @@ namespace TizenAmbilight
                                         Math.Round(_adaptGamma / 0.05) * 0.05))
                             : cfg.Gamma;
 
-                        byte[] payload = WledOutput.BuildDrgbMapped(toSend, (byte)cfg.WledTimeout,
+                        byte[] payload = WledOutput.BuildMapped(toSend, (byte)cfg.WledTimeout,
                                                                     cfg.Gain * punchGain * staleDim,
                                                                     effGamma, cfg.Black,
                                                                     cfg.MapOffset, cfg.MapReverse, cfg.LedCount,
                                                                     cfg.CalRed, cfg.CalGreen, cfg.CalBlue, cfg.CalSat,
-                                                                    cfg.CalRedTo, cfg.CalGreenTo, cfg.CalBlueTo);
+                                                                    cfg.CalRedTo, cfg.CalGreenTo, cfg.CalBlueTo,
+                                                                    cfg.Drgbw, cfg.WhiteExtract);
                         if(cfg.Interpolation)InterpolatedOutput.Submit(cfg.WledIp,cfg.WledPort,payload,cfg.OutputFps);
                         else {
                             InterpolatedOutput.Stop();
@@ -1167,3 +1170,4 @@ namespace TizenAmbilight
         }
     }
 }
+
