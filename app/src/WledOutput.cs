@@ -27,12 +27,17 @@ namespace TizenAmbilight
     public static class WledOutput
     {
         public const byte ProtocolDrgb = 0x02;
+        public const byte ProtocolDrgbw = 0x03;
         public const int DefaultPort = 21324;
         public const byte DefaultTimeoutSeconds = 1;
 
         /// <summary>WLED accepts at most 490 LEDs in one DRGB datagram (2 + 490*3 = 1472 bytes, one
         /// Ethernet MTU of UDP payload). Larger strips would need the DNRGB protocol.</summary>
         public const int MaxDrgbLeds = 490;
+        /// <summary>DRGBW has four bytes per LED, so one standard UDP payload holds 367 LEDs.</summary>
+        public const int MaxDrgbwLeds = 367;
+
+        public static int MaxLeds(bool drgbw) { return drgbw ? MaxDrgbwLeds : MaxDrgbLeds; }
 
         /// <summary>Timeout byte for the stall BLACKOUT packet. Deliberately longer than the normal
         /// frame timeout: the app re-sends every BlackoutHoldMs (1 s), so 4 s means up to three
@@ -55,6 +60,31 @@ namespace TizenAmbilight
                 p[o++] = colors.R[i];
                 p[o++] = colors.G[i];
                 p[o++] = colors.B[i];
+            }
+            return p;
+        }
+
+        /// <summary>Build a WLED realtime frame. In DRGBW mode the common RGB component is
+        /// extracted to W; whiteExtract is 0..1, where 0 preserves RGB output in a DRGBW packet.</summary>
+        public static byte[] Build(ZoneColors colors, byte timeoutSeconds, bool drgbw, double whiteExtract)
+        {
+            byte[] rgb = BuildDrgb(colors, timeoutSeconds);
+            return drgbw ? ToDrgbw(rgb, whiteExtract) : rgb;
+        }
+
+        static byte[] ToDrgbw(byte[] rgb, double whiteExtract)
+        {
+            if (whiteExtract < 0) whiteExtract = 0;
+            if (whiteExtract > 1) whiteExtract = 1;
+            int leds = (rgb.Length - 2) / 3;
+            byte[] p = new byte[2 + leds * 4];
+            p[0] = ProtocolDrgbw; p[1] = rgb[1];
+            for (int i = 0; i < leds; i++)
+            {
+                int ro = 2 + i * 3, wo = 2 + i * 4;
+                int r = rgb[ro], g = rgb[ro + 1], b = rgb[ro + 2];
+                int w = (int)(Math.Min(r, Math.Min(g, b)) * whiteExtract + .5);
+                p[wo] = (byte)(r - w); p[wo + 1] = (byte)(g - w); p[wo + 2] = (byte)(b - w); p[wo + 3] = (byte)w;
             }
             return p;
         }
@@ -169,6 +199,18 @@ namespace TizenAmbilight
             return p;
         }
 
+        public static byte[] BuildMapped(ZoneColors colors, byte timeoutSeconds,
+                                         double gain, double gamma, double black,
+                                         int mapOffset, bool mapReverse, int ledCount,
+                                         double calRed, double calGreen, double calBlue, double calSat,
+                                         int redTo, int greenTo, int blueTo,
+                                         bool drgbw, double whiteExtract)
+        {
+            byte[] rgb = BuildDrgbMapped(colors, timeoutSeconds, gain, gamma, black, mapOffset, mapReverse, ledCount,
+                                         calRed, calGreen, calBlue, calSat, redTo, greenTo, blueTo);
+            return drgbw ? ToDrgbw(rgb, whiteExtract) : rgb;
+        }
+
         // ---- brightness shaping ----
         // A dark scene averages to dark zone colours, and no amount of WLED brightness fixes that,
         // so the curve lives here. Two knobs, applied per channel through a 256-entry LUT so
@@ -216,11 +258,11 @@ namespace TizenAmbilight
 
         /// <summary>Build the all-off DRGB datagram for <paramref name="ledCount"/> LEDs: every
         /// LED 0,0,0. This is the packet that un-latches the strip.</summary>
-        public static byte[] BuildBlackout(int ledCount)
+        public static byte[] BuildBlackout(int ledCount, bool drgbw = false)
         {
             if (ledCount < 1) ledCount = 1;
-            byte[] p = new byte[2 + ledCount * 3];
-            p[0] = ProtocolDrgb;
+            byte[] p = new byte[2 + ledCount * (drgbw ? 4 : 3)];
+            p[0] = drgbw ? ProtocolDrgbw : ProtocolDrgb;
             p[1] = BlackoutTimeoutSeconds;
             // bytes 2.. already zero — every LED is R=0,G=0,B=0
             return p;
@@ -228,10 +270,10 @@ namespace TizenAmbilight
 
         /// <summary>Build and send the all-off packet for a strip of <paramref name="ledCount"/>
         /// LEDs. Returns null on success or a short error string; never throws.</summary>
-        public static string SendBlackout(string ip, int port, int ledCount)
+        public static string SendBlackout(string ip, int port, int ledCount, bool drgbw = false)
         {
             InterpolatedOutput.Stop();
-            return Send(ip, port, BuildBlackout(ledCount));
+            return Send(ip, port, BuildBlackout(ledCount, drgbw));
         }
 
         // HIGH-WATER PAD. In realtime mode WLED rewrites only the LEDs a packet covers; the rest keep their
@@ -239,13 +281,16 @@ namespace TizenAmbilight
         // later packet is padded with black up to N, or a shorter frame leaves the tail stuck in an old colour
         // until WLED is restarted. Called under _udpLock.
         static int _highWater;
+        static int _highWaterBytes;
         static byte[] _padScratch;
         static byte[] PadToHighWater(byte[] payload)
         {
-            if (payload == null || payload.Length < 2 || payload[0] != ProtocolDrgb) return payload;
-            int leds = (payload.Length - 2) / 3;
-            if (leds >= _highWater) { _highWater = Math.Min(MaxDrgbLeds, leds); return payload; }
-            int need = 2 + _highWater * 3;
+            if (payload == null || payload.Length < 2 || (payload[0] != ProtocolDrgb && payload[0] != ProtocolDrgbw)) return payload;
+            int bytes = payload[0] == ProtocolDrgbw ? 4 : 3;
+            if (_highWaterBytes != bytes) { _highWater = 0; _highWaterBytes = bytes; }
+            int leds = (payload.Length - 2) / bytes;
+            if (leds >= _highWater) { _highWater = Math.Min(MaxLeds(bytes == 4), leds); return payload; }
+            int need = 2 + _highWater * bytes;
             if (_padScratch == null || _padScratch.Length != need) _padScratch = new byte[need];
             Buffer.BlockCopy(payload, 0, _padScratch, 0, payload.Length);
             Array.Clear(_padScratch, payload.Length, need - payload.Length);
@@ -302,3 +347,4 @@ namespace TizenAmbilight
         }
     }
 }
+
